@@ -46,6 +46,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PdfService = void 0;
 const common_1 = require("@nestjs/common");
 const numero_a_letras_util_1 = require("../common/utils/numero-a-letras.util");
+const fiscal_util_1 = require("../common/utils/fiscal.util");
 const sat_catalogs_util_1 = require("../common/utils/sat-catalogs.util");
 const pdfkit_1 = __importDefault(require("pdfkit"));
 const QRCode = __importStar(require("qrcode"));
@@ -231,7 +232,7 @@ let PdfService = PdfService_1 = class PdfService {
             metodo_pago: 'PUE - Pago en una sola exhibición',
             banco: 'BANAMEX',
             beneficiario: emisor.nombre,
-            cuenta: '1234567890',
+            cuenta: '',
             clabe: '012180001234567890',
         };
         const conceptos = data.conceptos || data.comprobante?.conceptos || [
@@ -248,9 +249,22 @@ let PdfService = PdfService_1 = class PdfService {
                 iva: 60.00,
             },
         ];
-        const subTotal = Number(data.subTotal !== undefined ? data.subTotal : (data.comprobante?.subtotal || 3844.50));
-        const totalIva = Number(data.totalIva !== undefined ? data.totalIva : (data.comprobante?.total_iva || 615.12));
-        const total = Number(data.total !== undefined ? data.total : (data.comprobante?.total || 4459.62));
+        const calcSubTotal = (0, fiscal_util_1.round2)(conceptos.reduce((acc, c) => acc +
+            Number(c.importe !== undefined
+                ? c.importe
+                : Number(c.cantidad || 1) * Number(c.valor_unitario ?? c.valorUnitario ?? c.valor ?? 0)), 0));
+        const calcTotalIva = (0, fiscal_util_1.round2)(conceptos.reduce((acc, c) => {
+            const imp = Number(c.importe !== undefined
+                ? c.importe
+                : Number(c.cantidad || 1) * Number(c.valor_unitario ?? c.valorUnitario ?? c.valor ?? 0));
+            return acc + Number(c.iva !== undefined ? c.iva : imp * 0.16);
+        }, 0));
+        const rawSubTotal = data.subTotal !== undefined ? data.subTotal : data.comprobante?.subtotal;
+        const rawTotalIva = data.totalIva !== undefined ? data.totalIva : data.comprobante?.total_iva;
+        const rawTotal = data.total !== undefined ? data.total : data.comprobante?.total;
+        const subTotal = Number(rawSubTotal !== undefined ? rawSubTotal : calcSubTotal);
+        const totalIva = Number(rawTotalIva !== undefined ? rawTotalIva : calcTotalIva);
+        const total = Number(rawTotal !== undefined ? rawTotal : (0, fiscal_util_1.round2)(subTotal + totalIva));
         const moneda = data.moneda || data.comprobante?.moneda || 'MXN';
         const formaPago = data.formaPago || data.comprobante?.forma_pago || '03';
         const metodoPago = data.metodoPago || data.comprobante?.metodo_pago || 'PUE';
@@ -424,7 +438,7 @@ let PdfService = PdfService_1 = class PdfService {
         <div class="c-field-val" style="left: 115pt; top: 267pt; width: 175pt;">${obsVal}</div>
 
         <div class="c-field-lbl" style="left: 38pt; top: 278pt;">CUENTA:</div>
-        <div class="c-field-val" style="left: 115pt; top: 278pt; width: 175pt;">${datosBancarios.cuenta || '000000000000'}</div>
+        <div class="c-field-val" style="left: 115pt; top: 278pt; width: 175pt;">${datosBancarios.cuenta || ''}</div>
 
         <div class="c-field-lbl" style="left: 38pt; top: 292pt;">USO DE CFDI:</div>
         <div class="c-field-val" style="left: 38pt; top: 300pt; width: 125pt;">${receptor.uso || 'G03'} - ${(0, sat_catalogs_util_1.getUsoCfdiDesc)(receptor.uso || 'G03')}</div>
@@ -1232,7 +1246,7 @@ let PdfService = PdfService_1 = class PdfService {
                 const datosBancarios = {
                     banco: rawBancarios.banco && rawBancarios.banco !== 'BANCO:' ? rawBancarios.banco : 'BANAMEX',
                     beneficiario: rawBancarios.beneficiario && rawBancarios.beneficiario !== 'BENEFICIARIO:' ? rawBancarios.beneficiario : emisor.nombre,
-                    cuenta: rawBancarios.cuenta && rawBancarios.cuenta !== 'CUENTA:' ? rawBancarios.cuenta : '1234567890',
+                    cuenta: rawBancarios.cuenta && rawBancarios.cuenta !== 'CUENTA:' ? rawBancarios.cuenta : '',
                     clabe: rawBancarios.clabe && rawBancarios.clabe !== 'CLABE:' ? rawBancarios.clabe : '012180001234567890',
                     banco2: rawBancarios.banco2 || rawBancarios.banco_secundario || '',
                     cuenta2: rawBancarios.cuenta2 || rawBancarios.cuenta_secundaria || '',
@@ -1440,7 +1454,7 @@ let PdfService = PdfService_1 = class PdfService {
                 }
                 cy += 11;
                 doc.fillColor(headerDarkPill).font('Helvetica-Bold').fontSize(6.8).text('CUENTA:', 38, cy, { width: 75 });
-                doc.fillColor(textDark).font('Helvetica').fontSize(6.8).text(datosBancarios.cuenta || '000000000000', 115, cy, { width: 175 });
+                doc.fillColor(textDark).font('Helvetica').fontSize(6.8).text(datosBancarios.cuenta || '', 115, cy, { width: 175 });
                 cy = 292;
                 doc.fillColor(headerDarkPill).font('Helvetica-Bold').fontSize(6.8).text('USO DE CFDI:', 38, cy);
                 doc.fillColor(textDark).font('Helvetica').fontSize(6.8).text(`${receptor.uso} - ${(0, sat_catalogs_util_1.getUsoCfdiDesc)(receptor.uso)}`, 38, cy + 8, { width: 125, height: 14 });

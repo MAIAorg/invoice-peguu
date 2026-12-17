@@ -45,6 +45,7 @@ var DiverzaAdapter_1;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DiverzaAdapter = void 0;
 const common_1 = require("@nestjs/common");
+const pac_errors_util_1 = require("../common/utils/pac-errors.util");
 const axios_1 = __importDefault(require("axios"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
@@ -138,13 +139,27 @@ let DiverzaAdapter = DiverzaAdapter_1 = class DiverzaAdapter {
             };
         }
         catch (error) {
-            const errorMsg = error.response?.data ? JSON.stringify(error.response.data) : error.message;
-            this.logger.error(`Error del PAC Diverza: ${errorMsg}`);
+            if (error.response?.data) {
+                const data = error.response.data;
+                const sanitizedLog = JSON.stringify(data).replace(/"token"\s*:\s*"[^"]*"/gi, '"token":"***"');
+                this.logger.error(`Error del PAC Diverza: ${sanitizedLog}`);
+                const errores = (0, pac_errors_util_1.extractSatErrors)(data);
+                return {
+                    uuid: '',
+                    xml: '',
+                    status: 'ERROR',
+                    message: data.message && typeof data.message === 'string'
+                        ? data.message
+                        : 'El PAC rechazó la factura.',
+                    errores,
+                };
+            }
+            this.logger.error(`Error de conexión con PAC Diverza: ${error.message}`);
             return {
                 uuid: '',
                 xml: '',
                 status: 'ERROR',
-                message: errorMsg,
+                message: 'No fue posible conectar con el PAC. Intenta de nuevo en unos minutos.',
             };
         }
     }

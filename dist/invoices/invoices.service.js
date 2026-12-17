@@ -48,6 +48,8 @@ const common_1 = require("@nestjs/common");
 const diverza_adapter_1 = require("../pac/diverza.adapter");
 const crypto_service_1 = require("../common/services/crypto.service");
 const pdf_service_1 = require("./pdf.service");
+const fiscal_util_1 = require("../common/utils/fiscal.util");
+const pac_errors_util_1 = require("../common/utils/pac-errors.util");
 const crypto = __importStar(require("crypto"));
 const fs = __importStar(require("fs"));
 const path = __importStar(require("path"));
@@ -56,6 +58,7 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
     cryptoService;
     pdfService;
     logger = new common_1.Logger(InvoicesService_1.name);
+    stampLocks = new Map();
     constructor(pacProvider, cryptoService, pdfService) {
         this.pacProvider = pacProvider;
         this.cryptoService = cryptoService;
@@ -110,7 +113,8 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             }
         }
         if (data.totalIva > 0) {
-            parts.push(data.subTotal.toFixed(2));
+            const base = data.baseIva ?? data.subTotal;
+            parts.push(base.toFixed(2));
             parts.push('002');
             parts.push('Tasa');
             parts.push('0.160000');
@@ -351,7 +355,7 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
         }
         const folioData = {
             serie: body.serie || 'F',
-            siguiente_folio: body.folio_inicial || 100,
+            siguiente_folio: Number(body.siguiente_folio ?? body.folio_inicial ?? 100) || 100,
             actualizado_el: new Date().toISOString()
         };
         fs.writeFileSync(path.join(targetDir, 'folios.json'), JSON.stringify(folioData, null, 2));
@@ -383,7 +387,9 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             }
         }
         const finalSerie = (hasConfigFile && folioConfigData.serie) ? folioConfigData.serie : (requestedSerie || defaultSerie);
-        let finalFolio = (hasConfigFile) ? String(nextFolioNumber) : (requestedFolio || String(nextFolioNumber));
+        const finalFolio = hasConfigFile
+            ? String(nextFolioNumber)
+            : (0, fiscal_util_1.cleanFolio)(finalSerie, requestedFolio || String(nextFolioNumber));
         if (hasConfigFile && incrementOnDisk) {
             folioConfigData.siguiente_folio = nextFolioNumber + 1;
             folioConfigData.actualizado_el = new Date().toISOString();
@@ -391,6 +397,24 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             this.logger.log(`Folio asignado para RFC ${rfc}: Serie [${finalSerie}], Folio [${finalFolio}]. Siguiente consecutivo en disco: [${folioConfigData.siguiente_folio}]`);
         }
         return { serie: finalSerie, folio: String(finalFolio) };
+    }
+    commitFolio(rfc, folio) {
+        const targetDir = this.getStorageDir(rfc);
+        const folioFile = path.join(targetDir, 'folios.json');
+        if (!fs.existsSync(folioFile))
+            return;
+        try {
+            const folioConfigData = JSON.parse(fs.readFileSync(folioFile, 'utf8'));
+            if (Number(folioConfigData.siguiente_folio) === Number(folio)) {
+                folioConfigData.siguiente_folio = Number(folio) + 1;
+                folioConfigData.actualizado_el = new Date().toISOString();
+                fs.writeFileSync(folioFile, JSON.stringify(folioConfigData, null, 2));
+                this.logger.log(`Folio confirmado para RFC ${rfc}: [${folio}]. Siguiente consecutivo en disco: [${folioConfigData.siguiente_folio}]`);
+            }
+        }
+        catch (e) {
+            this.logger.warn(`No se pudo confirmar incremento de folios.json para RFC ${rfc}`);
+        }
     }
     async saveCsdConfig(body) {
         this.logger.log(`Guardando configuración CSD encriptada (AES-256-GCM) para RFC: ${body.rfc}`);
@@ -433,6 +457,13 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
         };
     }
     async stampInvoice(invoiceData) {
+        const rfcEmisor = invoiceData.emisor?.rfc || invoiceData.rfc || this.getActiveConfiguredRfc() || 'IVD920810GU2';
+        const prev = this.stampLocks.get(rfcEmisor) || Promise.resolve();
+        const run = prev.catch(() => { }).then(() => this.stampInvoiceInternal(invoiceData));
+        this.stampLocks.set(rfcEmisor, run.catch(() => { }));
+        return run;
+    }
+    async stampInvoiceInternal(invoiceData) {
         const tipo = invoiceData.comprobante?.tipo_comprobante || 'I';
         this.logger.log(`Procesando comprobante tipo [${tipo}] para origen: ${invoiceData.origen}`);
         const now = new Date();
@@ -503,8 +534,11 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
         }
         const receptor = invoiceData.receptor || {};
         const comprobante = invoiceData.comprobante || {};
-        const folioAndSerie = this.getNextFolioAndSerie(rfcEmisor, comprobante.serie, comprobante.folio_interno);
+        const folioAndSerie = this.getNextFolioAndSerie(rfcEmisor, comprobante.serie, comprobante.folio_interno, false);
+        const formattedRfcReceptor = receptor.rfc || 'XAXX010101000';
+        const receptorNombre = (0, fiscal_util_1.normalizeReceptorName)(receptor.razon_social || 'PUBLICO EN GENERAL');
         let xml = '';
+        let computedTotals = null;
         if (tipo === 'P') {
             const pagoInfo = invoiceData.pago || {};
             const monto = Number(pagoInfo.monto || 0);
@@ -521,8 +555,8 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
                     regimen: regimenEmisor,
                 },
                 receptor: {
-                    rfc: receptor.rfc || 'XAXX010101000',
-                    nombre: receptor.razon_social || 'PUBLICO EN GENERAL',
+                    rfc: formattedRfcReceptor,
+                    nombre: receptorNombre,
                     cp: receptor.codigo_postal || lugarExpedicionEmisor,
                     regimen: receptor.regimen_fiscal || '616',
                     uso: 'CP01',
@@ -553,8 +587,8 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             const cerBase64 = fs.readFileSync(cerPath).toString('base64');
             xml = `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:pago20="http://www.sat.gob.mx/Pagos20" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd http://www.sat.gob.mx/Pagos20 http://www.sat.gob.mx/sitio_internet/cfd/Pagos/Pagos20.xsd" Version="4.0" ${formattedData.serie ? `Serie="${formattedData.serie}"` : ''} ${formattedData.folio ? `Folio="${formattedData.folio}"` : ''} Fecha="${fecha}" Sello="${sello}" NoCertificado="${formattedData.noCertificado}" Certificado="${cerBase64}" SubTotal="0" Moneda="XXX" Total="0" TipoDeComprobante="P" Exportacion="01" LugarExpedicion="${formattedData.lugarExpedicion}">
-    <cfdi:Emisor Rfc="${formattedData.emisor.rfc}" Nombre="${formattedData.emisor.nombre}" RegimenFiscal="${formattedData.emisor.regimen}"/>
-    <cfdi:Receptor Rfc="${formattedData.receptor.rfc}" Nombre="${formattedData.receptor.nombre}" DomicilioFiscalReceptor="${formattedData.receptor.cp}" RegimenFiscalReceptor="${formattedData.receptor.regimen}" UsoCFDI="CP01"/>
+    <cfdi:Emisor Rfc="${formattedData.emisor.rfc}" Nombre="${(0, fiscal_util_1.xmlEscape)(formattedData.emisor.nombre)}" RegimenFiscal="${formattedData.emisor.regimen}"/>
+    <cfdi:Receptor Rfc="${formattedData.receptor.rfc}" Nombre="${(0, fiscal_util_1.xmlEscape)(formattedData.receptor.nombre)}" DomicilioFiscalReceptor="${formattedData.receptor.cp}" RegimenFiscalReceptor="${formattedData.receptor.regimen}" UsoCFDI="CP01"/>
     <cfdi:Conceptos>
         <cfdi:Concepto ClaveProdServ="84111506" Cantidad="1" ClaveUnidad="ACT" Descripcion="Pago" ValorUnitario="0" Importe="0" ObjetoImp="01"/>
     </cfdi:Conceptos>
@@ -581,25 +615,32 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
         }
         else {
             const conceptosInput = invoiceData.conceptos || invoiceData.comprobante?.conceptos || [];
-            const conceptos = conceptosInput.map((c) => ({
+            const ivaRate = emisorGuardado.impuestos_default?.iva_traslado_pct
+                ? Number(emisorGuardado.impuestos_default.iva_traslado_pct) / 100
+                : 0.16;
+            const totals = (0, fiscal_util_1.computeTotals)(conceptosInput, Number(comprobante.total) || undefined, ivaRate);
+            computedTotals = totals;
+            const conceptos = totals.conceptos.map((c) => ({
                 clave: c.clave_prod_serv || c.clave || '01010101',
-                cantidad: Number(c.cantidad || 1),
+                cantidad: Number(c.cantidad ?? 1),
                 unidad: c.clave_unidad || c.unidad || 'ACT',
                 descripcion: c.descripcion || 'Producto',
-                valor: Number(c.valor_unitario || c.valor || 0),
-                importe: Number(c.importe || 0),
-                objetoImp: c.objeto_imp || c.objetoImp || '02',
-                iva: Number(c.importe || 0) * (emisorGuardado.impuestos_default?.iva_traslado_pct ? (emisorGuardado.impuestos_default.iva_traslado_pct / 100) : 0.16),
+                valor: Number(c.valor_unitario ?? c.valorUnitario ?? c.valor ?? 0),
+                importe: c.importe,
+                objetoImp: c.objetoImpCode,
+                iva: c.iva,
             }));
-            const subTotal = Number(comprobante.subtotal || conceptos.reduce((acc, item) => acc + item.importe, 0));
-            const totalIva = conceptos.reduce((acc, item) => acc + (item.objetoImp === '02' ? item.iva : 0), 0);
-            const total = Number(comprobante.total || (subTotal + totalIva));
+            const subTotal = totals.subTotal;
+            const baseIva = totals.baseIva;
+            const totalIva = totals.totalIva;
+            const total = totals.total;
             const formattedData = {
                 serie: folioAndSerie.serie,
                 folio: folioAndSerie.folio,
                 formaPago: comprobante.forma_pago || emisorGuardado.parametros_default?.forma_pago || '01',
                 noCertificado: noCertificado,
                 subTotal: subTotal,
+                baseIva: baseIva,
                 moneda: comprobante.moneda || 'MXN',
                 total: total,
                 tipo: 'I',
@@ -617,8 +658,8 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
                     regimen: regimenEmisor,
                 },
                 receptor: {
-                    rfc: receptor.rfc || 'XAXX010101000',
-                    nombre: receptor.razon_social || 'PUBLICO EN GENERAL',
+                    rfc: formattedRfcReceptor,
+                    nombre: receptorNombre,
                     cp: receptor.codigo_postal || lugarExpedicionEmisor,
                     regimen: receptor.regimen_fiscal || '616',
                     uso: receptor.uso_cfdi || emisorGuardado.parametros_default?.uso_cfdi || 'S01',
@@ -638,11 +679,11 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             xml = `<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.sat.gob.mx/cfd/4 http://www.sat.gob.mx/sitio_internet/cfd/4/cfdv40.xsd" Version="4.0" ${formattedData.serie ? `Serie="${formattedData.serie}"` : ''} ${formattedData.folio ? `Folio="${formattedData.folio}"` : ''} Fecha="${fecha}" Sello="${sello}" FormaPago="${formattedData.formaPago}" NoCertificado="${formattedData.noCertificado}" Certificado="${cerBase64}" SubTotal="${formattedData.subTotal.toFixed(2)}" Moneda="${formattedData.moneda}" Total="${formattedData.total.toFixed(2)}" TipoDeComprobante="I" Exportacion="01" MetodoPago="${formattedData.metodoPago}" LugarExpedicion="${formattedData.lugarExpedicion}">
     ${formattedData.informacionGlobal ? `<cfdi:InformacionGlobal Periodicidad="${formattedData.informacionGlobal.periodicidad}" Meses="${formattedData.informacionGlobal.meses}" Año="${formattedData.informacionGlobal.anio}"/>` : ''}
-    <cfdi:Emisor Rfc="${formattedData.emisor.rfc}" Nombre="${formattedData.emisor.nombre}" RegimenFiscal="${formattedData.emisor.regimen}"/>
-    <cfdi:Receptor Rfc="${formattedData.receptor.rfc}" Nombre="${formattedData.receptor.nombre}" DomicilioFiscalReceptor="${formattedData.receptor.cp}" RegimenFiscalReceptor="${formattedData.receptor.regimen}" UsoCFDI="${formattedData.receptor.uso}"/>
+    <cfdi:Emisor Rfc="${formattedData.emisor.rfc}" Nombre="${(0, fiscal_util_1.xmlEscape)(formattedData.emisor.nombre)}" RegimenFiscal="${formattedData.emisor.regimen}"/>
+    <cfdi:Receptor Rfc="${formattedData.receptor.rfc}" Nombre="${(0, fiscal_util_1.xmlEscape)(formattedData.receptor.nombre)}" DomicilioFiscalReceptor="${formattedData.receptor.cp}" RegimenFiscalReceptor="${formattedData.receptor.regimen}" UsoCFDI="${formattedData.receptor.uso}"/>
     <cfdi:Conceptos>
         ${formattedData.conceptos.map((c) => `
-        <cfdi:Concepto ClaveProdServ="${c.clave}" Cantidad="${c.cantidad}" ClaveUnidad="${c.unidad}" Descripcion="${c.descripcion}" ValorUnitario="${c.valor.toFixed(2)}" Importe="${c.importe.toFixed(2)}" ObjetoImp="${c.objetoImp}">
+        <cfdi:Concepto ClaveProdServ="${c.clave}" Cantidad="${c.cantidad}" ClaveUnidad="${c.unidad}" Descripcion="${(0, fiscal_util_1.xmlEscape)(c.descripcion)}" ValorUnitario="${c.valor.toFixed(2)}" Importe="${c.importe.toFixed(2)}" ObjetoImp="${c.objetoImp}">
             ${c.objetoImp === '02' ? `
             <cfdi:Impuestos>
                 <cfdi:Traslados>
@@ -654,14 +695,22 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
     ${formattedData.totalIva > 0 ? `
     <cfdi:Impuestos TotalImpuestosTrasladados="${formattedData.totalIva.toFixed(2)}">
         <cfdi:Traslados>
-            <cfdi:Traslado Base="${formattedData.subTotal.toFixed(2)}" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="${formattedData.totalIva.toFixed(2)}"/>
+            <cfdi:Traslado Base="${(formattedData.baseIva ?? formattedData.subTotal).toFixed(2)}" Impuesto="002" TipoFactor="Tasa" TasaOCuota="0.160000" Importe="${formattedData.totalIva.toFixed(2)}"/>
         </cfdi:Traslados>
     </cfdi:Impuestos>` : ''}
 </cfdi:Comprobante>`.trim();
         }
         const xmlBase64 = Buffer.from(xml).toString('base64');
         const res = await this.pacProvider.stampInvoice(xmlBase64, tipo === 'P', rfcEmisor);
+        if (res.status === 'ERROR') {
+            const friendly = (0, pac_errors_util_1.buildFriendlyPacMessage)(res.errores || [], formattedRfcReceptor, res.message);
+            res.message = friendly.message;
+            res.error_field = friendly.error_field;
+            res.error_code = friendly.error_code;
+            return res;
+        }
         if (res.status === 'STAMPED' || res.uuid) {
+            this.commitFolio(rfcEmisor, folioAndSerie.folio);
             let emisorGuardado = {};
             if (rfcEmisor) {
                 const emisorPerfilFile = path.join(this.getStorageDir(rfcEmisor), 'emisor_perfil.json');
@@ -722,6 +771,10 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
                 noCertificadoSat: noCertificadoSat,
                 rfcPac: rfcPac,
                 emisor: emisorCompleto,
+                receptor: {
+                    ...(invoiceData.receptor || {}),
+                    razon_social: receptorNombre,
+                },
                 uuid: res.uuid,
                 xml: res.xml,
                 fecha: fecha,
@@ -730,6 +783,12 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
                 selloSat: finalSelloSat,
                 cadenaOriginal: cadenaOriginal,
             };
+            if (computedTotals) {
+                pdfPayload.subTotal = computedTotals.subTotal;
+                pdfPayload.totalIva = computedTotals.totalIva;
+                pdfPayload.total = computedTotals.total;
+                pdfPayload.conceptos = computedTotals.conceptos;
+            }
             if (tipo === 'P') {
                 res.pdfContent = await this.pdfService.generatePaymentPdfHtml(pdfPayload);
             }
@@ -794,6 +853,18 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
             }
         }
         const folioAndSerie = this.getNextFolioAndSerie(rfcEmisor, body.comprobante?.serie || body.serie, body.comprobante?.folio_interno || body.folio, incrementFolio);
+        const conceptosInput = body.conceptos || body.comprobante?.conceptos || [];
+        let computedTotals = null;
+        if (conceptosInput.length > 0) {
+            const ivaRate = emisorGuardado.impuestos_default?.iva_traslado_pct
+                ? Number(emisorGuardado.impuestos_default.iva_traslado_pct) / 100
+                : 0.16;
+            const rawTotal = body.total ?? body.comprobante?.total;
+            const targetTotal = rawTotal !== undefined && rawTotal !== null && rawTotal !== ''
+                ? Number(rawTotal)
+                : undefined;
+            computedTotals = (0, fiscal_util_1.computeTotals)(conceptosInput, targetTotal !== undefined && Number.isFinite(targetTotal) ? targetTotal : undefined, ivaRate);
+        }
         const emisorCompleto = {
             rfc: rfcEmisor,
             nombre: body.emisor?.nombre || body.emisor?.razon_social || emisorGuardado.razon_social || emisorGuardado.nombre_comercial || 'INNOVACION VALOR Y DESARROLLO SA',
@@ -883,6 +954,22 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
         }
         return {
             ...body,
+            ...(body.receptor
+                ? {
+                    receptor: {
+                        ...body.receptor,
+                        razon_social: (0, fiscal_util_1.normalizeReceptorName)(body.receptor.razon_social || ''),
+                    },
+                }
+                : {}),
+            ...(computedTotals
+                ? {
+                    conceptos: computedTotals.conceptos,
+                    subTotal: computedTotals.subTotal,
+                    totalIva: computedTotals.totalIva,
+                    total: computedTotals.total,
+                }
+                : {}),
             isTimbrado,
             uuid,
             folioFiscalSat,
@@ -903,28 +990,30 @@ let InvoicesService = InvoicesService_1 = class InvoicesService {
     async stampBatch(body) {
         const facturas = body.facturas || [];
         this.logger.log(`Procesando lote masivo de ${facturas.length} facturas para origen: ${body.origen || 'General'}`);
-        const results = await Promise.all(facturas.map(async (factura) => {
+        const results = [];
+        for (const factura of facturas) {
             try {
                 if (!factura.origen && body.origen)
                     factura.origen = body.origen;
                 const res = await this.stampInvoice(factura);
-                return {
+                results.push({
                     folio_interno: factura.comprobante?.folio_interno || 'S/F',
                     status: res.status,
                     uuid: res.uuid,
                     message: res.message,
+                    ...(res.error_field ? { error_field: res.error_field } : {}),
                     pdfContent: res.pdfContent
-                };
+                });
             }
             catch (e) {
-                return {
+                results.push({
                     folio_interno: factura.comprobante?.folio_interno || 'S/F',
                     status: 'ERROR',
                     uuid: '',
                     message: e.message
-                };
+                });
             }
-        }));
+        }
         const exitosas = results.filter(r => r.status === 'STAMPED' || (r.uuid && r.uuid !== '')).length;
         return {
             total_procesadas: facturas.length,
