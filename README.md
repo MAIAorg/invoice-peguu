@@ -101,6 +101,7 @@ La API permite registrar la configuración fiscal del Emisor de forma programát
 
 ### C) Configurar Serie y Folio Consecutivo
 `POST /api/v1/facturas/configurar-folios`
+> Se acepta `siguiente_folio` (o `folio_inicial`). El folio solo avanza cuando el PAC confirma el timbrado.
 ```json
 {
   "rfc": "IVD920810GU2",
@@ -126,6 +127,11 @@ La API permite registrar la configuración fiscal del Emisor de forma programát
 
 ### 🟢 Timbrado de Factura CFDI 4.0 (Ingreso)
 `POST /api/v1/facturas/timbrar`
+
+> **Notas importantes:**
+> - La razón social del receptor se normaliza a MAYÚSCULAS sin régimen societario.
+> - El folio solo avanza cuando el PAC confirma el timbrado.
+> - En caso de rechazo, `message` trae un texto legible y `error_field` indica el campo a corregir.
 
 #### Request Body (JSON):
 ```json

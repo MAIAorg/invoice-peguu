@@ -317,7 +317,7 @@ __decorate([
             example: {
                 rfc: 'IVD920810GU2',
                 serie: 'FAC',
-                folio_inicial: 5001
+                siguiente_folio: 5001
             }
         }
     }),

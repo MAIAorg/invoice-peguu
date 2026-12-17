@@ -284,6 +284,7 @@
       <div class="preset-buttons">
         <button id="btnPresetConfigFull" class="btn-preset active" style="border-color: rgba(99, 102, 241, 0.6); color: #a5b4fc; font-weight: 700;" onclick="loadPreset('config_full', event)">📋 CONFIGURACIÓN DE FACTURACIÓN (Paso 1)</button>
         <button id="btnPresetIngreso" class="btn-preset" onclick="loadPreset('ingreso', event)">🚀 Factura Ingreso (Paso 2)</button>
+        <button id="btnPresetFlavio" class="btn-preset" style="border-color: rgba(16, 185, 129, 0.5); color: #34d399;" onclick="loadPreset('flavio_dev', event)">🧪 Ejemplo Flavio ($737)</button>
         <button id="btnPresetMulti" class="btn-preset" style="border-color: rgba(245, 158, 11, 0.5); color: #fbbf24;" onclick="loadPreset('multiprod', event)">📚 Multi-Página (10 Conceptos)</button>
         <button id="btnPresetGlobal" class="btn-preset" onclick="loadPreset('global', event)">🌐 Factura Global</button>
         <button id="btnPresetLote" class="btn-preset" onclick="loadPreset('lote', event)">📦 Timbrado por Lote</button>
@@ -332,8 +333,8 @@
           <div class="form-group"><label>Proveedor Autorizado de Certificación (PAC)</label><input type="text" id="fullPacNombre" value="" placeholder="Diverza / Timbre Fiscal"></div>
           <div class="form-group"><label>ID Cliente / Usuario</label><input type="text" id="fullPacClientId" value="" placeholder="Ingrese su Client ID otorgado por Diverza"></div>
           <div class="form-group"><label>Token / Contraseña</label><input type="text" id="fullPacToken" value="" placeholder="Ingrese su Token activo de Diverza"></div>
-          <div class="form-group"><label>URL de Conexión PAC</label><input type="text" id="fullPacStampUrl" value="" placeholder="https://servicios.diverza.com/api/v2/documents/stamp"></div>
-          <div class="form-group"><label>URL de Cancelación PAC</label><input type="text" id="fullPacCancelUrl" value="" placeholder="https://servicios.diverza.com/api/v2/documents/UUID/cancel"></div>
+          <div class="form-group"><label>URL de Conexión PAC</label><input type="text" id="fullPacStampUrl" value="" placeholder="https://serviciosdemo.diverza.com/api/v2/documents/stamp"></div>
+          <div class="form-group"><label>URL de Cancelación PAC</label><input type="text" id="fullPacCancelUrl" value="" placeholder="https://serviciosdemo.diverza.com/api/v2/documents/UUID/cancel"></div>
         </div>
 
         <!-- IV) Datos de Serie y Folio por tipo de CFDI -->
@@ -423,12 +424,12 @@
       ingreso: {
         origen: 'peguu_tienda',
         receptor: {
-          rfc: 'IXS7607092R5',
-          razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+          rfc: 'KAHO641101B39',
+          razon_social: 'OSCAR KALA HAAK',
           codigo_postal: '63000',
-          regimen_fiscal: '601',
+          regimen_fiscal: '612',
           uso_cfdi: 'G03',
-          email: 'facturas@ximbo.com'
+          email: 'facturas@peguu.com'
         },
         comprobante: {
           tipo_comprobante: 'I',
@@ -449,15 +450,55 @@
           ]
         }
       },
+      flavio_dev: {
+        origen: 'peguu_tienda',
+        receptor: {
+          rfc: 'KAHO641101B39',
+          razon_social: 'OSCAR KALA HAAK',
+          codigo_postal: '63000',
+          regimen_fiscal: '612',
+          uso_cfdi: 'G03',
+          email: 'facturas@peguu.com',
+          orden_venta: 'PGU-72870M'
+        },
+        comprobante: {
+          tipo_comprobante: 'I',
+          forma_pago: '04',
+          metodo_pago: 'PUE',
+          moneda: 'MXN',
+          serie: 'PGU',
+          folio_interno: 'PGU-72870M',
+          subtotal: 635.34,
+          total: 737.00,
+          conceptos: [
+            {
+              clave_prod_serv: '55121715',
+              cantidad: 100,
+              clave_unidad: 'H87',
+              descripcion: 'Brillante 7x7 cm',
+              valor_unitario: 5.0603,
+              importe: 506.03
+            },
+            {
+              clave_prod_serv: '78102200',
+              cantidad: 1,
+              clave_unidad: 'E48',
+              descripcion: 'Envio',
+              valor_unitario: 129.31,
+              importe: 129.31
+            }
+          ]
+        }
+      },
       multiprod: {
         origen: 'peguu_tienda',
         receptor: {
-          rfc: 'IXS7607092R5',
-          razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+          rfc: 'KAHO641101B39',
+          razon_social: 'OSCAR KALA HAAK',
           codigo_postal: '63000',
-          regimen_fiscal: '601',
+          regimen_fiscal: '612',
           uso_cfdi: 'G03',
-          email: 'facturas@ximbo.com'
+          email: 'facturas@peguu.com'
         },
         comprobante: {
           tipo_comprobante: 'I',
@@ -483,10 +524,10 @@
       pago: {
         origen: 'peguu_erp',
         receptor: {
-          rfc: 'IXS7607092R5',
-          razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+          rfc: 'KAHO641101B39',
+          razon_social: 'OSCAR KALA HAAK',
           codigo_postal: '63000',
-          regimen_fiscal: '601'
+          regimen_fiscal: '612'
         },
         comprobante: {
           tipo_comprobante: 'P'
@@ -538,10 +579,10 @@
         facturas: [
           {
             receptor: {
-              rfc: 'IXS7607092R5',
-              razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+              rfc: 'KAHO641101B39',
+              razon_social: 'OSCAR KALA HAAK',
               codigo_postal: '63000',
-              regimen_fiscal: '601',
+              regimen_fiscal: '612',
               uso_cfdi: 'G03'
             },
             comprobante: {
@@ -553,10 +594,10 @@
           },
           {
             receptor: {
-              rfc: 'IXS7607092R5',
-              razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+              rfc: 'KAHO641101B39',
+              razon_social: 'OSCAR KALA HAAK',
               codigo_postal: '63000',
-              regimen_fiscal: '601',
+              regimen_fiscal: '612',
               uso_cfdi: 'G03'
             },
             comprobante: {
@@ -572,10 +613,10 @@
         origen: 'peguu_tienda',
         uuid_sustitucion: 'cb15fab1-bc2c-48e3-9b1b-e33ce61ee493',
         receptor: {
-          rfc: 'IXS7607092R5',
-          razon_social: 'INTERNACIONAL XIMBO Y SABORES SA DE CV',
+          rfc: 'KAHO641101B39',
+          razon_social: 'OSCAR KALA HAAK',
           codigo_postal: '63000',
-          regimen_fiscal: '601',
+          regimen_fiscal: '612',
           uso_cfdi: 'G03'
         },
         comprobante: {
@@ -606,10 +647,10 @@
       },
       pac: {
         action: 'configurar_pac',
-        client_id: '759412',
-        token: '$2b$12$IS3EcFIDSicPMA3xNvaiYe9P9Jp.EamzkQGfzRPefdWQJV/TPVy7K',
-        stamp_url: 'https://servicios.diverza.com/api/v2/documents/stamp',
-        cancel_url: 'https://servicios.diverza.com/api/v2/documents/UUID/cancel'
+        client_id: '123418',
+        token: '$2b$12$d3odi0PdmLwFLXya5kSw4eH8QXX./51Umz52QNbXOfrDG67PMqg7u',
+        stamp_url: 'https://serviciosdemo.diverza.com/api/v2/documents/stamp',
+        cancel_url: 'https://serviciosdemo.diverza.com/api/v2/documents/UUID/cancel'
       }
     };
 
@@ -618,7 +659,7 @@
       if (evt && evt.target) {
         evt.target.classList.add('active');
       } else {
-        const btnMap = { config_full: 'btnPresetConfigFull', ingreso: 'btnPresetIngreso', pago: 'btnPresetPago', global: 'btnPresetGlobal', lote: 'btnPresetLote', sustitucion: 'btnPresetSust' };
+        const btnMap = { config_full: 'btnPresetConfigFull', ingreso: 'btnPresetIngreso', flavio_dev: 'btnPresetFlavio', multiprod: 'btnPresetMulti', pago: 'btnPresetPago', global: 'btnPresetGlobal', lote: 'btnPresetLote', sustitucion: 'btnPresetSust' };
         if (btnMap[type] && document.getElementById(btnMap[type])) {
           document.getElementById(btnMap[type]).classList.add('active');
         }
